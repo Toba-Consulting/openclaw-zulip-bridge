@@ -1,6 +1,8 @@
 import { defineChannelPluginEntry } from "openclaw/plugin-sdk/core";
 import { zulipPlugin } from "./src/channel.js";
-import { setZulipRuntime } from "./src/runtime.js";
+import { setZulipRuntime, getZulipRuntime } from "./src/runtime.js";
+import { listEnabledZulipAccounts } from "./src/zulip/accounts.js";
+import { monitorZulipProvider } from "./src/zulip/monitor.js";
 
 export { zulipPlugin } from "./src/channel.js";
 export { setZulipRuntime } from "./src/runtime.js";
@@ -29,5 +31,23 @@ export default defineChannelPluginEntry({
   registerFull(api) {
     setZulipRuntime(api.runtime);
     api.registerChannel({ plugin: zulipPlugin });
+    api.registerService({
+      id: "zulip-monitor",
+      start: async (ctx: { abortSignal?: AbortSignal }) => {
+        const core = getZulipRuntime();
+        const cfg = core.config.loadConfig();
+        const accounts = listEnabledZulipAccounts(cfg);
+        await Promise.all(
+          accounts.map((account) =>
+            monitorZulipProvider({
+              accountId: account.accountId,
+              abortSignal: ctx?.abortSignal,
+            }).catch((err) => {
+              core.error?.(`[zulip-monitor] account ${account.accountId} failed: ${String(err)}`);
+            }),
+          ),
+        );
+      },
+    });
   },
 });
